@@ -302,53 +302,42 @@ const grid=document.getElementById('grid'),emptyEl=document.getElementById('empt
       secSub=document.getElementById('section-sub'),statsEl=document.getElementById('stats');
 
 
-// ── Imagens externas (keep_imagens.html via postMessage) ───────────────────
-const imgCallbacks={};
-let imgFrame=null,imgFrameReady=false;
-
-function ensureImgFrame(){
-  if(imgFrame)return;
-  imgFrame=document.createElement('iframe');
-  imgFrame.src='keep_imagens.html';
-  imgFrame.style.cssText='position:fixed;width:1px;height:1px;bottom:0;right:0;border:none;opacity:0;pointer-events:none;';
-  document.body.appendChild(imgFrame);
+// ── Imagens externas (keep_imagens.html via fetch) ─────────────────────────
+// Carrega imagens via fetch() do keep_imagens.html (mesmo servidor/pasta)
+let _attachMap=null,_attachMapLoading=null;
+async function loadAttachMap(){
+  if(_attachMap)return _attachMap;
+  if(_attachMapLoading)return _attachMapLoading;
+  _attachMapLoading=(async()=>{
+    try{
+      const r=await fetch('keep_imagens.html?_='+Date.now());
+      if(!r.ok)throw new Error('HTTP '+r.status);
+      const txt=await r.text();
+      const m=txt.match(/<script[^>]+id="attach-store"[^>]*>([\s\S]*?)<\/script>/);
+      if(m){_attachMap=JSON.parse(m[1].trim());}
+      else{_attachMap={};}
+    }catch(e){
+      console.warn('[keep] fetch keep_imagens.html falhou:',e.message);
+      _attachMap={};
+    }
+    return _attachMap;
+  })();
+  return _attachMapLoading;
 }
-
-window.addEventListener('message',e=>{
-  if(!e.data)return;
-  if(e.data.type==='keepImagensReady'){imgFrameReady=true;return;}
-  if(e.data.type!=='keepImagensReply')return;
-  const cbs=imgCallbacks[e.data.key];
-  if(!cbs)return;
-  delete imgCallbacks[e.data.key];
-  cbs.forEach(cb=>cb(e.data.data));
-});
-
-function getImage(key){
-  ensureImgFrame();
-  return new Promise(resolve=>{
-    if(!imgCallbacks[key])imgCallbacks[key]=[];
-    imgCallbacks[key].push(resolve);
-    const send=()=>imgFrame.contentWindow.postMessage({type:'keepImagens',key},'*');
-    if(imgFrameReady){send();}
-    else{setTimeout(send,1500);}
-    setTimeout(()=>{
-      if(imgCallbacks[key]){
-        imgCallbacks[key]=imgCallbacks[key].filter(r=>r!==resolve);
-        if(!imgCallbacks[key].length)delete imgCallbacks[key];
-        resolve(null);
-      }
-    },5000);
+async function getImage(key){
+  const map=await loadAttachMap();
+  return map[key]||null;
+}
+function openImgWin(){
+  toast('A carregar imagens…');
+  loadAttachMap().then(m=>{
+    const n=Object.keys(m).length;
+    if(n>0){toast(n+' imagens carregadas ✓','ok');}
+    else{toast('keep_imagens.html não encontrado','err');}
   });
 }
 
-function openImgWin(){
-  ensureImgFrame();
-  toast('Imagens a carregar…');
-  setTimeout(()=>toast('Imagens ligadas ✓','ok'),2000);
-}
-
-// stub síncrono para noteHasImg (usado no filtro — sem esperar postMessage)
+// stub síncrono para noteHasImg (usado no filtro — sem esperar fetch)
 function hasImgKey(n){
   return (n.attachments||[]).some(a=>(a.filePath||'').length>0);
 }
@@ -537,11 +526,7 @@ async function loadAttachTab(){
       }
     } else {
       if(stEl){
-        if(!imgWin||imgWin.closed){
-          stEl.innerHTML='<a href="#" onclick="openImgWin();loadAttachTab();return false;" style="font-size:11px;color:var(--azul-600);">📂 Abrir keep_imagens.html</a>';
-        } else {
-          stEl.textContent='não encontrada';
-        }
+        stEl.innerHTML='<span style="font-size:11px;color:var(--cinza-500);">não encontrada em keep_imagens.html</span>';
       }
     }
   }
