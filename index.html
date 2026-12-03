@@ -304,10 +304,20 @@ const grid=document.getElementById('grid'),emptyEl=document.getElementById('empt
 
 // ── Imagens externas (keep_imagens.html via postMessage) ───────────────────
 const imgCallbacks={};
-let imgWin=null;
+let imgFrame=null,imgFrameReady=false;
+
+function ensureImgFrame(){
+  if(imgFrame)return;
+  imgFrame=document.createElement('iframe');
+  imgFrame.src='keep_imagens.html';
+  imgFrame.style.cssText='position:fixed;width:1px;height:1px;bottom:0;right:0;border:none;opacity:0;pointer-events:none;';
+  document.body.appendChild(imgFrame);
+}
 
 window.addEventListener('message',e=>{
-  if(!e.data||e.data.type!=='keepImagensReply')return;
+  if(!e.data)return;
+  if(e.data.type==='keepImagensReady'){imgFrameReady=true;return;}
+  if(e.data.type!=='keepImagensReply')return;
   const cbs=imgCallbacks[e.data.key];
   if(!cbs)return;
   delete imgCallbacks[e.data.key];
@@ -315,23 +325,26 @@ window.addEventListener('message',e=>{
 });
 
 function getImage(key){
+  ensureImgFrame();
   return new Promise(resolve=>{
-    if(!imgWin||imgWin.closed){resolve(null);return;}
     if(!imgCallbacks[key])imgCallbacks[key]=[];
     imgCallbacks[key].push(resolve);
-    imgWin.postMessage({type:'keepImagens',key},'*');
+    const send=()=>imgFrame.contentWindow.postMessage({type:'keepImagens',key},'*');
+    if(imgFrameReady){send();}
+    else{setTimeout(send,1500);}
     setTimeout(()=>{
       if(imgCallbacks[key]){
         imgCallbacks[key]=imgCallbacks[key].filter(r=>r!==resolve);
         if(!imgCallbacks[key].length)delete imgCallbacks[key];
         resolve(null);
       }
-    },3000);
+    },5000);
   });
 }
 
 function openImgWin(){
-  imgWin=window.open('keep_imagens.html','keepImagens','width=400,height=260,menubar=no,toolbar=no');
+  ensureImgFrame();
+  toast('Imagens a carregar…');
   setTimeout(()=>toast('Imagens ligadas ✓','ok'),2000);
 }
 

@@ -26,8 +26,18 @@ document.getElementById('st').textContent=Object.keys(attachMap).length+' imagen
 window.addEventListener('message',e=>{
   if(!e.data||e.data.type!=='keepImagens')return;
   const key=e.data.key,data=attachMap[key]||null;
-  e.source.postMessage({type:'keepImagensReply',key,data},e.origin||'*');
+  e.source.postMessage({type:'keepImagensReply',key,data},'*');
 });
+// Avisar o pai que está pronto (tanto no iframe como popup)
+function notifyReady(){
+  try{
+    if(window.parent&&window.parent!==window)
+      window.parent.postMessage({type:'keepImagensReady'},'*');
+    if(window.opener)
+      window.opener.postMessage({type:'keepImagensReady'},'*');
+  }catch(e){}
+}
+notifyReady();
 console.log('[keep_imagens] pronto —',Object.keys(attachMap).length,'imagens');
 </script>
 </body>
