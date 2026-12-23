@@ -159,6 +159,10 @@ mark{background:rgba(37,99,235,.12);color:var(--azul-700);border-radius:3px;padd
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
       <span>Exportar</span>
     </button>
+<button class="btn-topbar" id="btn-export-all" title="Exportar todas as notas (com edições aplicadas)">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><polyline points="8 13 12 17 16 13"/><line x1="12" y1="17" x2="12" y2="9"/></svg>
+      <span>Todas</span>
+    </button>
     <label class="btn-topbar" id="btn-import-wrap" title="Importar edições">
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
       <span>Importar</span>
@@ -303,38 +307,15 @@ const grid=document.getElementById('grid'),emptyEl=document.getElementById('empt
 
 
 // ── Imagens externas (keep_imagens.html via fetch) ─────────────────────────
-// Carrega imagens via fetch() do keep_imagens.html (mesmo servidor/pasta)
-let _attachMap=null,_attachMapLoading=null;
-async function loadAttachMap(){
-  if(_attachMap)return _attachMap;
-  if(_attachMapLoading)return _attachMapLoading;
-  _attachMapLoading=(async()=>{
-    try{
-      const r=await fetch('keep_imagens.html?_='+Date.now());
-      if(!r.ok)throw new Error('HTTP '+r.status);
-      const txt=await r.text();
-      const m=txt.match(/<script[^>]+id="attach-store"[^>]*>([\s\S]*?)<\/script>/);
-      if(m){_attachMap=JSON.parse(m[1].trim());}
-      else{_attachMap={};}
-    }catch(e){
-      console.warn('[keep] fetch keep_imagens.html falhou:',e.message);
-      _attachMap={};
-    }
-    return _attachMap;
-  })();
-  return _attachMapLoading;
-}
+// Imagens estáticas na pasta imagens/ (mesmo diretório)
+const IMG_BASE='imagens/';
 async function getImage(key){
-  const map=await loadAttachMap();
-  return map[key]||null;
+  if(!key)return null;
+  // Devolve URL direta — o browser carrega o ficheiro da pasta imagens/
+  return IMG_BASE+key;
 }
 function openImgWin(){
-  toast('A carregar imagens…');
-  loadAttachMap().then(m=>{
-    const n=Object.keys(m).length;
-    if(n>0){toast(n+' imagens carregadas ✓','ok');}
-    else{toast('keep_imagens.html não encontrado','err');}
-  });
+  toast('Imagens na pasta imagens/ ✓','ok');
 }
 
 // stub síncrono para noteHasImg (usado no filtro — sem esperar fetch)
@@ -615,13 +596,20 @@ async function loadFromGitHub(){
 }
 
 // ── Exportar (para fazer commit no GitHub) ────────────────────
-document.getElementById('btn-export').addEventListener('click', () => {
-  const data   = localStorage.getItem(LS_KEY) || '{}';
-  const parsed = JSON.parse(data);
+document.getElementById('btn-export').addEventListener('click', async () => {
+  let local = {};
+  try { local = JSON.parse(localStorage.getItem(LS_KEY) || '{}'); } catch(e) {}
+  // Junta as edições já publicadas no GitHub (para não perder as anteriores)
+  let remote = {};
+  try {
+    const res = await fetch(GITHUB_URL + '?_=' + Date.now(), { cache: 'no-store' });
+    if (res.ok) remote = await res.json();
+  } catch(e) {}
+  Object.values(remote).forEach(v => { if (v) delete v._title; });
+  const parsed = Object.assign({}, remote, local, edits);
   const count  = Object.keys(parsed).length;
   if (!count) { toast('Nenhuma edição para exportar'); return; }
 
-  // Enriquecer com título para leitura humana
   const enriched = {};
   Object.entries(parsed).forEach(([idx, ed]) => {
     const n = baseNotes[+idx];
@@ -632,11 +620,22 @@ document.getElementById('btn-export').addEventListener('click', () => {
   const url  = URL.createObjectURL(blob);
   const a    = Object.assign(document.createElement('a'), {
     href: url,
-    download: 'keep_edits.json'   // nome fixo para facilitar o commit
+    download: 'keep_edits.json'
   });
   a.click();
   URL.revokeObjectURL(url);
   toast(`${count} edição(ões) exportada(s) — faça commit em postagens-uteis/`, 'ok');
+});
+
+// ── Exportar TODAS as notas (edições já aplicadas) ────────────
+document.getElementById('btn-export-all').addEventListener('click', () => {
+  const all = baseNotes.map((_, i) => getNote(i));
+  const blob = new Blob([JSON.stringify(all, null, 2)], { type: 'application/json' });
+  const url  = URL.createObjectURL(blob);
+  const a    = Object.assign(document.createElement('a'), { href: url, download: 'keep_todas_notas.json' });
+  a.click();
+  URL.revokeObjectURL(url);
+  toast(`${all.length} notas exportadas`, 'ok');
 });
 
 // ── Importar (ficheiro local) ─────────────────────────────────
